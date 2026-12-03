@@ -18,7 +18,8 @@ def _run(args: list[str], retries: int = 2) -> str:
         if p.returncode == 0:
             return p.stdout
         err = (p.stderr or p.stdout).strip()
-        transient = any(f"HTTP {c}" in err for c in (502, 503, 504))
+        # "unexpected end of JSON input" is gh receiving a cut-off response (heavy query timeouts)
+        transient = any(f"HTTP {c}" in err for c in (502, 503, 504)) or "unexpected end of JSON" in err
         if not transient or attempt == retries:
             raise GhError(err[:500] or "gh failed")
         time.sleep(2 * (attempt + 1))
