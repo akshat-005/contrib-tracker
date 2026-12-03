@@ -23,6 +23,8 @@ DEFAULTS = {
         "labels": ["good first issue", "help wanted"],
         "max_age_days": 45,
         "per_repo": 5,
+        "scan_per_run": 4,
+        "watch": [],
     },
     "digest": {"max_actions": 8, "max_suggestions": 5},
     "notify": {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -21,8 +22,18 @@ def _ctx():
         for r in DEFAULT_WATCH:
             db.add_repo(conn, r, iso(now_utc()))
         db.kv_set(conn, "seeded", "1")
-    for r in cfg["finder"].get("watch", []):  # config.toml is the shared watchlist
+    # config.toml is the shared watchlist (also read by GitHub Actions). Repos removed from it
+    # are removed here too; repos added by hand with `watch add` are left alone.
+    wanted = cfg["finder"].get("watch", [])
+    previous = json.loads(db.kv_get(conn, "config_watch") or "[]")
+    if os.environ.get("GITHUB_ACTIONS"):  # nobody runs `watch add` there: config is the whole list
+        previous = db.repos(conn)
+    for r in previous:
+        if r not in wanted:
+            db.remove_repo(conn, r)
+    for r in wanted:
         db.add_repo(conn, r, iso(now_utc()))
+    db.kv_set(conn, "config_watch", json.dumps(wanted))
     # In GitHub Actions the token belongs to the workflow, not to you, so the username comes
     # from TRACKER_USERNAME there; locally it falls back to your `gh` login.
     me = cfg.get("username") or os.environ.get("TRACKER_USERNAME") or db.kv_get(conn, "me")
@@ -47,15 +58,11 @@ def _extras(conn, now, notifier) -> list[str]:
 
 
 def _suggestions(conn, cfg, now) -> list[dict]:
-    watch = db.repos(conn)
-    if not watch:
-        return []
+    """Newest open starter issues from the rotating scan (no extra GitHub calls)."""
     skip = {r["key"] for r in db.items(conn)}
-    try:
-        return finder.find(watch, cfg, now, skip_keys=skip)
-    except gh.GhError as e:
-        print(f"(finder skipped: {e})", file=sys.stderr)
-        return []
+    return [{"key": r["key"], "title": r["title"], "url": r["url"], "comments": r["comments"],
+             "updated_at": r["updated_at"]}
+            for r in db.open_starters(conn) if r["key"] not in skip]
 
 
 def cmd_init(args):
@@ -106,7 +113,12 @@ def cmd_find(args):
     cfg, conn, me = _ctx()
     now = now_utc()
     skip = {r["key"] for r in db.items(conn)}
-    rows = finder.find(db.repos(conn), cfg, now, skip_keys=skip)
+    if args.live:
+        rows = finder.find(db.repos(conn), cfg, now, skip_keys=skip)
+    else:
+        rows = _suggestions(conn, cfg, now)
+        print(f"{len(rows)} open starter issues from the last scans "
+              f"(watching {len(db.repos(conn))} repos; --live searches all now)\n")
     if not rows:
         print("no open, unassigned, unlinked issues matching your labels")
     for s in rows:
@@ -297,7 +309,9 @@ def build_parser() -> argparse.ArgumentParser:
     ls = sub.add_parser("list")
     ls.add_argument("--all", action="store_true")
     ls.set_defaults(fn=cmd_list)
-    sub.add_parser("find").set_defaults(fn=cmd_find)
+    fd = sub.add_parser("find")
+    fd.add_argument("--live", action="store_true", help="search every watched repo now (slow)")
+    fd.set_defaults(fn=cmd_find)
     d = sub.add_parser("digest")
     d.add_argument("--no-sync", action="store_true")
     d.add_argument("--no-find", action="store_true")

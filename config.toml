@@ -15,18 +15,36 @@ since = "2026-12-01"         # forks made before this are listed but never nagge
 [finder]
 # Repos `find` and the digest search for starter issues (also used by GitHub Actions).
 watch = [
-  "vacanza/holidays",               # PSF sub-org: small, self-contained data fixes
-  "sympy/sympy",                    # SymPy: GSoC every year 2016-2026
-  "MDAnalysis/mdanalysis",          # MDAnalysis: GSoC 2020-2026
-  "sunpy/sunpy",                    # OpenAstronomy: GSoC 2016-2026
-  "learningequality/kolibri",       # Learning Equality: Django, GSoC 2021-2026
-  "metabrainz/listenbrainz-server", # MetaBrainz: GSoC 2016-2026
+  # GSoC almost every year (gsocorganizations.dev)
+  "vacanza/holidays",             # PSF sub-org 2026: small, self-contained data fixes
+  "sympy/sympy",                  # SymPy 2016-2026
+  "MDAnalysis/mdanalysis",        # MDAnalysis 2020-2026
+  "sunpy/sunpy",                  # OpenAstronomy 2016-2026
+  "astropy/astropy",              # OpenAstronomy 2016-2026
+  "learningequality/kolibri",     # Learning Equality 2021-2026 (Django)
+  "mne-tools/mne-python",         # PSF sub-org 2026
+  "dipy/dipy",                    # PSF sub-org 2026
+  "fury-gl/fury",                 # PSF sub-org 2026
+  "borgbackup/borg",              # PSF sub-org 2026 (Borg Collective)
+  "borgbase/vorta",               # PSF sub-org 2026 (Borg Collective)
+  "pwndbg/pwndbg",                # PSF sub-org 2026
+  "sugarlabs/sugar",              # Sugar Labs 2016-2026
+  # Long-time GSoC orgs I know of, not confirmed from the sites above
+  "zulip/zulip",                  # Zulip (Django), very newcomer-friendly
+  "openwisp/openwisp-controller", # OpenWISP (Django)
+  "geopython/pygeoapi",           # OSGeo community project
+  # NumFOCUS umbrella: which projects take part changes yearly
+  "scikit-image/scikit-image",
+  "networkx/networkx",
+  "matplotlib/matplotlib",
+  "pymc-devs/pymc",
 ]
 # Label spellings differ per project; any of these counts.
 labels = ["good first issue", "good-first-issue", "help wanted", "Easy to Fix",
           "Difficulty-easy", "beginner"]
 max_age_days = 45            # ignore issues not updated in this long
 per_repo = 5
+scan_per_run = 4             # repos checked for new starter issues per 20-min run (rotates)
 
 [digest]
 max_actions = 8

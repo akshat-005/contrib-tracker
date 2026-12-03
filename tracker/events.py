@@ -27,6 +27,7 @@ KINDS = {
     "PUSHED": ("⬆️", "You pushed commits", False),
     "COMMENTED": ("🗨️", "You commented", False),
     "FORKED": ("🍴", "You forked a repo", False),
+    "NEW_STARTER": ("🆕", "New starter issue", True),
 }
 
 # Kinds that can only happen once per item: dedupe on the item, not the timestamp, so an

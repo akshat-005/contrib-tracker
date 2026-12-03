@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS events(
   notify INTEGER, sent INTEGER, detected_at TEXT, link TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS events_item ON events(item_key, at);
 CREATE TABLE IF NOT EXISTS forks(name TEXT PRIMARY KEY, data TEXT, synced_at TEXT);
+CREATE TABLE IF NOT EXISTS starters(
+  key TEXT PRIMARY KEY, repo TEXT, number INTEGER, title TEXT, url TEXT, labels TEXT,
+  comments INTEGER, created_at TEXT, updated_at TEXT, first_seen TEXT, last_seen TEXT,
+  open INTEGER);
 """
 
 
@@ -169,3 +173,33 @@ def upsert_fork(conn, fork: dict, now: str) -> None:
 
 def forks(conn) -> list[dict]:
     return [json.loads(r["data"]) for r in conn.execute("SELECT data FROM forks ORDER BY name")]
+
+
+# --- starter issues found by the rotating scan ---------------------------------
+def upsert_starter(conn, key: str, repo: str, it: dict, labels: list[str], now: str) -> bool:
+    """Record a starter issue seen in a scan. True when it is new, or open again after being gone."""
+    row = conn.execute("SELECT open FROM starters WHERE key = ?", (key,)).fetchone()
+    vals = (it["title"], it["html_url"], json.dumps(labels), it["comments"], it["created_at"],
+            it["updated_at"], now)
+    if row is None:
+        conn.execute("INSERT INTO starters VALUES (?,?,?,?,?,?,?,?,?,?,?,1)",
+                     (key, repo, it["number"], *vals[:6], now, now))
+    else:
+        conn.execute("""UPDATE starters SET title=?, url=?, labels=?, comments=?, created_at=?,
+                        updated_at=?, last_seen=?, open=1 WHERE key=?""", (*vals, key))
+    conn.commit()
+    return row is None or row["open"] == 0
+
+
+def close_missing_starters(conn, repo: str, seen: set[str]) -> None:
+    """Issues no longer returned (assigned, linked to a PR, closed) stop being open."""
+    rows = conn.execute("SELECT key FROM starters WHERE repo = ? AND open = 1", (repo,)).fetchall()
+    gone = [r["key"] for r in rows if r["key"] not in seen]
+    conn.executemany("UPDATE starters SET open = 0 WHERE key = ?", [(k,) for k in gone])
+    conn.commit()
+
+
+def open_starters(conn, limit: int = 500) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM starters WHERE open = 1 ORDER BY first_seen DESC, created_at DESC LIMIT ?",
+        (limit,)).fetchall()

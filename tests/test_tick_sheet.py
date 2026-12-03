@@ -179,7 +179,7 @@ class SheetTests(unittest.TestCase):
         self.tabs = tick.build_tabs(self.conn, DEFAULTS, ME, NOW)
 
     def test_tabs_and_shapes(self):
-        self.assertEqual(list(self.tabs), ["Items", "Events", "Forks", "Orgs"])
+        self.assertEqual(list(self.tabs), ["Items", "Events", "Forks", "Orgs", "Starter issues"])
         for name, table in self.tabs.items():
             width = len(table[0])
             self.assertTrue(all(len(r) == width for r in table), name)

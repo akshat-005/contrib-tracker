@@ -123,7 +123,7 @@ def _event_links(e) -> list[str]:
             parts.append(link(f"Issue #{n}", f"{repo_url}/issues/{n}"))
     else:
         parts.append(item)
-    if kind in ("MERGED", "CLAIM_LOST", "UNASSIGNED", "ISSUE_CLOSED", "PR_CLOSED"):
+    if kind in ("MERGED", "CLAIM_LOST", "UNASSIGNED", "ISSUE_CLOSED", "PR_CLOSED", "NEW_STARTER"):
         parts.append(link("Good first issues", f"{repo_url}/{GOOD_FIRST}"))
     parts.append(link("Repo", repo_url))
     return parts

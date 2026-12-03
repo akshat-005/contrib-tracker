@@ -31,6 +31,8 @@ FORK_HEADER = ["Fork", "Upstream", "Forked on", "Status", "Branches", "Last push
 ORG_HEADER = ["Org", "Tracked items", "Issues claimed", "PRs opened", "PRs merged", "Open PRs",
               "Last activity"]
 
+STARTER_HEADER = ["Repo", "#", "Title", "Labels", "Comments", "Opened", "First seen", "Link"]
+
 MY_KINDS = {"CLAIMED", "COMMENTED", "PUSHED", "PR_OPENED"}
 
 
@@ -154,8 +156,14 @@ def org_rows(rows, all_events, me: str) -> list[list]:
             for org, s in ranked]
 
 
+def starter_rows(starters) -> list[list]:
+    return [[s["repo"], s["number"], s["title"], ", ".join(json.loads(s["labels"] or "[]")),
+             s["comments"], fmt_when(s["created_at"]), fmt_when(s["first_seen"]), s["url"]]
+            for s in starters]
+
+
 def build_tabs(rows, events_desc, forks: list[dict], alerts: list[Alert], me: str, cfg: dict,
-               now: datetime) -> dict[str, list[list]]:
+               now: datetime, starters=()) -> dict[str, list[list]]:
     """`events_desc` is newest first (as stored queries return them)."""
     by_item: dict[str, list] = defaultdict(list)
     for e in reversed(events_desc):
@@ -166,6 +174,7 @@ def build_tabs(rows, events_desc, forks: list[dict], alerts: list[Alert], me: st
         "Events": _table(EVENT_HEADER, event_rows(events_desc[: cfg["sheet"]["events_rows"]])),
         "Forks": _table(FORK_HEADER, fork_rows(forks)),
         "Orgs": _table(ORG_HEADER, org_rows(rows, events_desc, me)),
+        "Starter issues": _table(STARTER_HEADER, starter_rows(starters)),
     }
 
 

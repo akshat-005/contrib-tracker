@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from . import db, forks, gh, rules, sheet, stages
+from . import db, forks, gh, rules, sheet, stages, starters
 from . import sync as syncmod
 from .digest import updates_message
 from .util import iso
@@ -38,11 +38,14 @@ def all_alerts(conn, cfg: dict, me: str, now: datetime, items: list[dict] | None
 
 def build_tabs(conn, cfg: dict, me: str, now: datetime) -> dict:
     return sheet.build_tabs(db.items(conn), db.list_events(conn, limit=100000), db.forks(conn),
-                            all_alerts(conn, cfg, me, now), me, cfg, now)
+                            all_alerts(conn, cfg, me, now), me, cfg, now, db.open_starters(conn))
 
 
 def run(conn, cfg: dict, me: str, now: datetime, notifier, *, graphql=gh.graphql,
-        compare=gh.compare_ahead, sheet_push=None, dry_run: bool = False, log=print) -> str:
+        compare=gh.compare_ahead, sheet_push=None, dry_run: bool = False, log=print,
+        scan_search=gh.search_issues, scan_sleep=None) -> str:
+    import time
+    scan_sleep = scan_sleep or time.sleep
     syncmod.sync(conn, me, now, cfg=cfg, graphql=graphql)
     items = load_items(conn)
     try:
@@ -51,6 +54,12 @@ def run(conn, cfg: dict, me: str, now: datetime, notifier, *, graphql=gh.graphql
     except gh.GhError as e:
         log(f"(forks skipped: {e})")
         fork_list = db.forks(conn)
+
+    # A few watched repos per run: new starter issues become NEW_STARTER events.
+    if scan_search is not None:
+        new = starters.scan(conn, cfg, now, {it["key"] for it in items}, search=scan_search,
+                            sleep=scan_sleep, log=log)
+        syncmod.record(conn, new, now)
 
     # Messages queued while the WhatsApp window was closed go out as soon as it opens,
     # even if nothing new happened on GitHub since.
