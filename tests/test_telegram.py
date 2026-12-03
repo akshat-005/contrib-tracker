@@ -32,6 +32,13 @@ class TelegramTests(unittest.TestCase):
         out = notify.telegram_html("*Assigned to you*\nfix <b> & a*b tag\n_under_score_ repo")
         self.assertEqual(out, "<b>Assigned to you</b>\nfix &lt;b&gt; &amp; a*b tag\n_under_score_ repo")
 
+    def test_links_become_tappable(self):
+        out = notify.telegram_html("🔗 [PR #10](https://github.com/o/r/pull/10?a=1&b=2) · [Repo](https://github.com/o/r)")
+        self.assertEqual(out, '🔗 <a href="https://github.com/o/r/pull/10?a=1&amp;b=2">PR #10</a> · '
+                              '<a href="https://github.com/o/r">Repo</a>')
+        from tracker.digest import render_plain
+        self.assertEqual(render_plain("[Repo](https://github.com/o/r)"), "Repo: https://github.com/o/r")
+
     def test_deliver_sends_queued_first_and_clears(self):
         db.outbox_push(self.conn, "updates", "queued earlier", iso(NOW))
         self.assertEqual(self.n.deliver(self.conn, "*now*", NOW, "updates"), "sent")

@@ -49,6 +49,7 @@ class Event:
     actor: str = ""
     detail: str = ""
     next_step: str = ""
+    link: str = ""  # the exact comment/review this event is about, when there is one
 
     @property
     def dedupe(self) -> str:
@@ -71,10 +72,11 @@ def derive(item: dict, me: str, cfg: dict, closed_by_my_prs: set[str],
     key = item["key"]
     out: list[Event] = []
 
-    def add(kind: str, at: str | None, actor: str = "", detail: str = "", next_step: str = "") -> None:
+    def add(kind: str, at: str | None, actor: str = "", detail: str = "", next_step: str = "",
+            link: str = "") -> None:
         if at:
             out.append(Event(kind, key, item["repo"], item["number"], item["title"],
-                             item["url"], at, actor or "", detail, next_step))
+                             item["url"], at, actor or "", detail, next_step, link or ""))
 
     mine = _me(item["author"], me)
     is_issue = item["kind"] == "issue"
@@ -88,9 +90,10 @@ def derive(item: dict, me: str, cfg: dict, closed_by_my_prs: set[str],
     for e in my_comments:
         if claim_at and e is claim:
             add("CLAIMED", e["at"], me, "You asked to work on it",
-                f"If no reply by {due(e['at'], th['claim_no_response_days'])}, nudge once")
+                f"If no reply by {due(e['at'], th['claim_no_response_days'])}, nudge once",
+                e.get("url"))
         else:
-            add("COMMENTED", e["at"], me)
+            add("COMMENTED", e["at"], me, link=e.get("url"))
 
     assigned_ever = False
     for a in item.get("assign_events", []):
@@ -117,9 +120,10 @@ def derive(item: dict, me: str, cfg: dict, closed_by_my_prs: set[str],
                 continue
             if e["state"] == "CHANGES_REQUESTED":
                 add("CHANGES_REQUESTED", e["at"], e["author"], "",
-                    f"Push fixes by {due(e['at'], th['changes_idle_days'])}")
+                    f"Push fixes by {due(e['at'], th['changes_idle_days'])}", e.get("url"))
             elif e["state"] == "APPROVED":
-                add("APPROVED", e["at"], e["author"], "", "Wait for merge, nothing to do")
+                add("APPROVED", e["at"], e["author"], "", "Wait for merge, nothing to do",
+                    e.get("url"))
         if item["state"] == "MERGED":
             add("MERGED", item.get("merged_at") or item["updated_at"], "", "",
                 "Thank the reviewers, then pick your next issue here")
@@ -148,5 +152,6 @@ def derive(item: dict, me: str, cfg: dict, closed_by_my_prs: set[str],
             maint = e["assoc"] in MAINTAINER
             if not involved and not maint:
                 continue
-            add("NEW_REPLY", e["at"], e["author"], "maintainer" if maint else "", "Reply today")
+            add("NEW_REPLY", e["at"], e["author"], "maintainer" if maint else "", "Reply today",
+                e.get("url"))
     return out

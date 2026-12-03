@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS outbox(
 CREATE TABLE IF NOT EXISTS events(
   dedupe TEXT PRIMARY KEY, at TEXT, kind TEXT, item_key TEXT, repo TEXT, number INTEGER,
   title TEXT, url TEXT, actor TEXT, detail TEXT, next_step TEXT,
-  notify INTEGER, sent INTEGER, detected_at TEXT);
+  notify INTEGER, sent INTEGER, detected_at TEXT, link TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS events_item ON events(item_key, at);
 CREATE TABLE IF NOT EXISTS forks(name TEXT PRIMARY KEY, data TEXT, synced_at TEXT);
 """
@@ -33,6 +33,11 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # Databases from before event links existed (e.g. the one saved by GitHub Actions).
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(events)")}
+    if "link" not in cols:
+        conn.execute("ALTER TABLE events ADD COLUMN link TEXT DEFAULT ''")
+        conn.commit()
     return conn
 
 
@@ -127,9 +132,11 @@ def outbox_clear(conn) -> None:
 def insert_event(conn, ev, notify: bool, now: str) -> bool:
     """Store an event once. Returns True only the first time this dedupe key is seen."""
     cur = conn.execute(
-        "INSERT OR IGNORE INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        """INSERT OR IGNORE INTO events(dedupe, at, kind, item_key, repo, number, title, url,
+             actor, detail, next_step, notify, sent, detected_at, link)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (ev.dedupe, ev.at, ev.kind, ev.item_key, ev.repo, ev.number, ev.title, ev.url,
-         ev.actor, ev.detail, ev.next_step, int(notify), 0 if notify else 1, now),
+         ev.actor, ev.detail, ev.next_step, int(notify), 0 if notify else 1, now, ev.link),
     )
     return cur.rowcount == 1
 

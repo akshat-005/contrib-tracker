@@ -11,14 +11,14 @@ def day(n: int, hour: int = 12) -> str:
     return f"2026-12-{n + 1:02d}T{hour:02d}:00:00Z"
 
 
-def comment(login, at, assoc="NONE", body="", bot=False):
+def comment(login, at, assoc="NONE", body="", bot=False, url=""):
     return {"author": {"login": login, "__typename": "Bot" if bot else "User"},
-            "authorAssociation": assoc, "createdAt": at, "bodyText": body}
+            "authorAssociation": assoc, "createdAt": at, "bodyText": body, "url": url}
 
 
-def review(login, at, state, assoc="MEMBER"):
+def review(login, at, state, assoc="MEMBER", url=""):
     return {"author": {"login": login, "__typename": "User"},
-            "authorAssociation": assoc, "state": state, "submittedAt": at}
+            "authorAssociation": assoc, "state": state, "submittedAt": at, "url": url}
 
 
 def assign(login, at, by="maint", unassign=False):

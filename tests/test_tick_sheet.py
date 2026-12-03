@@ -97,7 +97,9 @@ class TickTests(unittest.TestCase):
         self.nodes[1]["reviewDecision"] = "CHANGES_REQUESTED"
         status, sent = self.run_tick(later)
         self.assertIn("Changes requested", sent[0])
-        self.assertIn("by maint", sent[0])
+        self.assertIn("by [maint](https://github.com/maint)", sent[0])
+        self.assertIn("[Files](https://github.com/vacanza/holidays/pull/10/files)", sent[0])
+        self.assertIn("[Repo](https://github.com/vacanza/holidays)", sent[0])
         self.assertIn("➡️ Push fixes by", sent[0])
         self.assertIn("https://github.com/vacanza/holidays/pull/10", sent[0])
 
@@ -121,10 +123,13 @@ class TickTests(unittest.TestCase):
         later = NOW + timedelta(hours=3)
         for i in range(3):
             self.nodes[0]["comments"]["nodes"].append(
-                comment("maint", iso(NOW + timedelta(hours=1, minutes=i)), assoc="MEMBER"))
+                comment("maint", iso(NOW + timedelta(hours=1, minutes=i)), assoc="MEMBER",
+                        url=f"https://github.com/vacanza/holidays/issues/1#issuecomment-{i}"))
         status, sent = self.run_tick(later)
         self.assertIn("3 new replies", sent[0])
-        self.assertIn("latest from maint (maintainer)", sent[0])
+        self.assertIn("latest from [maint](https://github.com/maint) (maintainer)", sent[0])
+        # The newest comment's own link comes first, so one tap lands on it.
+        self.assertIn("🔗 [Comment](https://github.com/vacanza/holidays/issues/1#issuecomment-2)", sent[0])
         self.assertTrue(all(len(c) <= 1500 for c in chunks(sent[0])))
 
 

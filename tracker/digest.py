@@ -1,6 +1,7 @@
 """Turn alerts, stage counts and suggestions into short messages (WhatsApp-friendly)."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from .events import BY_ACTOR, KINDS
@@ -10,6 +11,32 @@ from .util import ago, parse_ts
 
 CHUNK = 1500  # Twilio's WhatsApp body limit is 1600 chars; stay under it.
 HIDDEN_STAGES = {"closed", "has_pr"}
+GH = "https://github.com"
+
+# Messages carry links as [label](url). Telegram turns them into tappable links; plain channels
+# (console, WhatsApp) get "label: url" via render_plain.
+LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
+GOOD_FIRST = "issues?q=is%3Aopen+is%3Aissue+no%3Aassignee+label%3A%22good+first+issue%22"
+
+
+def link(label: str, url: str | None) -> str:
+    return f"[{label}]({url})" if url else label
+
+
+def user_link(login: str | None) -> str:
+    return link(login, f"{GH}/{login}") if login else ""
+
+
+def render_plain(text: str) -> str:
+    return LINK_RE.sub(lambda m: f"{m.group(1)}: {m.group(2)}", text)
+
+
+def _item_label(url: str, number) -> str:
+    return f"{'PR' if '/pull/' in (url or '') else 'Issue'} #{number}"
+
+
+def _links_line(parts: list[str]) -> str:
+    return "🔗 " + " · ".join(p for p in parts if p)
 
 
 def effective_stage(row) -> str:
@@ -29,8 +56,7 @@ def flight_line(rows) -> str:
 def _action_lines(actions: list[Alert], limit: int) -> list[str]:
     lines = []
     for i, a in enumerate(actions[:limit], 1):
-        lines.append(f"{i}. {a.item_key}: {a.message}")
-        lines.append(f"   {a.url}")
+        lines.append(f"{i}. {link(a.item_key, a.url)}: {a.message}")
     if len(actions) > limit:
         lines.append(f"...and {len(actions) - limit} more (run `digest`)")
     return lines
@@ -54,20 +80,19 @@ def build(actions: list[Alert], rows, suggestions: list[dict], now: datetime,
         out.append("*Try next*")
         for s in suggestions[: cfg["digest"]["max_suggestions"]]:
             out.append(
-                f"- {s['key']} {s['title'][:60]} "
+                f"- {link(s['key'], s['url'])} {s['title'][:60]} "
                 f"({s['comments']} comments, {ago(parse_ts(s['updated_at']), now)} ago)"
             )
-            out.append(f"  {s['url']}")
     return "\n".join(out)
 
 
-def _block(icon: str, head: str, line2: str, meta: str, next_step: str, url: str) -> str:
+def _block(icon: str, head: str, line2: str, meta: str, next_step: str, links: list[str]) -> str:
     lines = [f"{icon} *{head}*", line2]
     if meta:
         lines.append(meta)
     if next_step:
         lines.append(f"➡️ {next_step}")
-    lines.append(url)
+    lines.append(_links_line(links))
     return "\n".join(lines)
 
 
@@ -78,12 +103,53 @@ def _event_line2(e) -> str:
     return f"{e['repo']} #{e['number']} · {title}"
 
 
+def _event_links(e) -> list[str]:
+    """Item, the exact comment/review, related issues and the repo, most specific first."""
+    repo_url = f"{GH}/{e['repo']}"
+    item = link(_item_label(e["url"], e["number"]), e["url"])
+    kind, specific = e["kind"], e["link"] if "link" in e.keys() else ""
+    parts: list[str] = []
+    if kind == "NEW_REPLY":
+        parts += [link("Comment", specific), item]
+    elif kind == "CLAIMED":
+        parts += [link("Your comment", specific), item]
+    elif kind in ("CHANGES_REQUESTED", "APPROVED"):
+        parts += [link("Review", specific), item]
+        if kind == "CHANGES_REQUESTED":
+            parts.append(link("Files", f"{e['url']}/files"))
+    elif kind == "PR_OPENED":
+        parts += [item, link("Files", f"{e['url']}/files")]
+        for n in re.findall(r"#(\d+)", e["detail"] or ""):
+            parts.append(link(f"Issue #{n}", f"{repo_url}/issues/{n}"))
+    else:
+        parts.append(item)
+    if kind in ("MERGED", "CLAIM_LOST", "UNASSIGNED", "ISSUE_CLOSED", "PR_CLOSED"):
+        parts.append(link("Good first issues", f"{repo_url}/{GOOD_FIRST}"))
+    parts.append(link("Repo", repo_url))
+    return parts
+
+
+def _reminder_links(a: Alert) -> list[str]:
+    if a.item_key.startswith("fork:"):
+        upstream = a.title.removeprefix("Fork of ").strip()
+        return [link("Your fork", a.url), link("Upstream", f"{GH}/{upstream}" if upstream else "")]
+    repo, _, number = a.item_key.rpartition("#")
+    parts = [link(_item_label(a.url, number), a.url)]
+    if a.kind in ("changes_idle", "merge_conflict"):
+        parts.append(link("Files", f"{a.url}/files"))
+    if a.kind == "claim_stale" and a.nth >= 3:
+        parts.append(link("Good first issues", f"{GH}/{repo}/{GOOD_FIRST}"))
+    parts.append(link("Repo", f"{GH}/{repo}"))
+    return parts
+
+
 def updates_message(events, reminders: list[Alert], now: datetime, extras: list[str] = (),
                     max_reminders: int = 3, limit: int = 15) -> str:
-    """One structured WhatsApp message for everything new since the last run.
+    """One structured message for everything new since the last run.
 
     `events` are rows from the events table (newest last); `reminders` are due follow-ups.
-    Several new replies on the same item collapse into one block.
+    Several new replies on the same item collapse into one block. Every block ends with a
+    links line: the exact comment or review, the issue/PR, related issues and the repo.
     """
     blocks: list[str] = []
     replies: dict[str, list] = {}
@@ -101,22 +167,26 @@ def updates_message(events, reminders: list[Alert], now: datetime, extras: list[
             group = replies[x]
             last = group[-1]
             head = "New reply" if len(group) == 1 else f"{len(group)} new replies"
-            who = last["actor"] + (" (maintainer)" if last["detail"] == "maintainer" else "")
+            who = user_link(last["actor"]) + (" (maintainer)" if last["detail"] == "maintainer" else "")
             meta = f"{'from' if len(group) == 1 else 'latest from'} {who} · {ago(parse_ts(last['at']), now)} ago"
-            blocks.append(_block("💬", head, _event_line2(last), meta, last["next_step"], last["url"]))
+            blocks.append(_block("💬", head, _event_line2(last), meta, last["next_step"],
+                                 _event_links(last)))
             continue
         e = x
         icon, head, _ = KINDS[e["kind"]]
         meta = [e["detail"]] if e["detail"] else []
         if e["kind"] in BY_ACTOR and e["actor"]:
-            meta.append(f"by {e['actor']}")
+            meta.append(f"by {user_link(e['actor'])}")
+        if e["kind"] == "CLAIM_LOST" and e["actor"]:
+            meta = [f"Given to {user_link(e['actor'])}"]
         meta.append(f"{ago(parse_ts(e['at']), now)} ago")
-        blocks.append(_block(icon, head, _event_line2(e), " · ".join(meta), e["next_step"], e["url"]))
+        blocks.append(_block(icon, head, _event_line2(e), " · ".join(meta), e["next_step"],
+                             _event_links(e)))
     for a in reminders:
         head = f"Reminder {a.nth}/{max_reminders}" if a.nth else "Heads up"
         line2 = a.title[:70] if a.item_key.startswith("fork:") else f"{a.item_key} · {a.title[:60]}"
         nxt = f"Draft reply: python -m tracker nudge {a.item_key}" if a.draft else ""
-        blocks.append(_block("⏰", head, line2, a.message, nxt, a.url))
+        blocks.append(_block("⏰", head, line2, a.message, nxt, _reminder_links(a)))
 
     out = [f"*GitHub update · {now.astimezone().strftime('%a %d %b, %H:%M')}*"]
     out += list(extras)

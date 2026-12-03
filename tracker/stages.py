@@ -27,7 +27,7 @@ SEARCH_FIELDS = """
     repository { nameWithOwner }
     author { login __typename }
     assignees(first: 10) { nodes { login } }
-    comments(last: 30) { nodes { author { login __typename } authorAssociation createdAt bodyText } }
+    comments(last: 30) { nodes { author { login __typename } authorAssociation createdAt bodyText url } }
     timelineItems(last: 20, itemTypes: [ASSIGNED_EVENT, UNASSIGNED_EVENT]) {
       nodes {
         __typename
@@ -41,8 +41,8 @@ SEARCH_FIELDS = """
     repository { nameWithOwner }
     author { login __typename }
     closingIssuesReferences(first: 5) { nodes { number repository { nameWithOwner } } }
-    comments(last: 15) { nodes { author { login __typename } authorAssociation createdAt bodyText } }
-    reviews(last: 15) { nodes { author { login __typename } authorAssociation state submittedAt } }
+    comments(last: 15) { nodes { author { login __typename } authorAssociation createdAt bodyText url } }
+    reviews(last: 15) { nodes { author { login __typename } authorAssociation state submittedAt url } }
     commits(last: 1) { nodes { commit { committedDate } } }
   }
 """
@@ -74,14 +74,14 @@ def normalize(node: dict, me: str) -> dict:
         is_claim = login.lower() == me_l and bool(CLAIM_RE.search(c.get("bodyText") or ""))
         events.append({"type": "comment", "author": login, "bot": bot,
                        "assoc": c.get("authorAssociation"), "at": c["createdAt"],
-                       "state": None, "claim": is_claim})
+                       "state": None, "claim": is_claim, "url": c.get("url") or ""})
     for r in (node.get("reviews") or {}).get("nodes", []):
         if not r or not r.get("submittedAt"):
             continue
         login, bot = _actor(r)
         events.append({"type": "review", "author": login, "bot": bot,
                        "assoc": r.get("authorAssociation"), "at": r["submittedAt"],
-                       "state": r.get("state"), "claim": False})
+                       "state": r.get("state"), "claim": False, "url": r.get("url") or ""})
     events.sort(key=lambda e: e["at"])
 
     assigned_at, assign_events = {}, []

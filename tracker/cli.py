@@ -40,7 +40,7 @@ def _sheet_push():
 def _extras(conn, now, notifier) -> list[str]:
     extras = notifier.extra_lines(conn, now)
     if os.environ.get("SHEET_VIEW_URL"):
-        extras.append(f"📊 Sheet: {os.environ['SHEET_VIEW_URL']}")
+        extras.append(f"📊 [Open the sheet]({os.environ['SHEET_VIEW_URL']})")
     return extras
 
 

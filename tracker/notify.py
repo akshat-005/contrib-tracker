@@ -22,7 +22,7 @@ from email.utils import parsedate_to_datetime
 
 from . import db
 from .config import ConfigError
-from .digest import chunks
+from .digest import LINK_RE, chunks, render_plain
 from .util import iso, parse_ts
 
 
@@ -40,7 +40,7 @@ class ConsoleNotifier:
         return []
 
     def deliver(self, conn, text: str, now: datetime, kind: str = "digest") -> str:
-        print(text)
+        print(render_plain(text))
         return "sent"
 
     def flush(self, conn, now: datetime) -> str | None:
@@ -139,6 +139,7 @@ class TwilioWhatsApp:
         return []
 
     def _send(self, body: str) -> None:
+        body = render_plain(body)  # WhatsApp has no link markup; it auto-links bare URLs
         try:
             self._call("POST", f"{self.base}/Messages.json",
                        data={"From": self.from_, "To": self.to, "Body": body})
@@ -205,10 +206,11 @@ TELEGRAM_LIMIT = 4000  # Telegram's limit is 4096 characters per message
 
 
 def telegram_html(text: str) -> str:
-    """Messages use WhatsApp-style *bold*; Telegram gets the same as HTML, everything else escaped."""
+    """Messages use *bold* and [label](url); Telegram gets them as HTML, everything else escaped."""
     out = []
     for line in text.split("\n"):
         line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        line = LINK_RE.sub(lambda m: f'<a href="{m.group(2)}">{m.group(1)}</a>', line)
         out.append(re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", line))
     return "\n".join(out)
 
