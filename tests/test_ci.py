@@ -18,6 +18,10 @@ class CiTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"TRACKER_CHANNEL": ""}):
             self.assertEqual(notify.make(DEFAULTS).name, "console")
 
+    def test_whatsapp_numbers_any_format(self):
+        for raw in ("+1 415 523 8886", "14155238886", "whatsapp:+14155238886", "+1-415-523-8886"):
+            self.assertEqual(notify.wa_number(raw), "whatsapp:+14155238886")
+
     def test_username_from_env_skips_gh_login(self):
         conn = db.connect(":memory:")
         self.addCleanup(conn.close)

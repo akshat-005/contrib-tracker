@@ -67,6 +67,12 @@ def _http(method: str, url: str, user: str, password: str,
         raise NotifyError(f"network error: {e.reason}") from None
 
 
+def wa_number(raw: str) -> str:
+    """Accept '+1 415 523 8886', '14155238886' or 'whatsapp:+14155238886'; return the last form."""
+    digits = "".join(ch for ch in raw.removeprefix("whatsapp:") if ch.isdigit())
+    return f"whatsapp:+{digits}"
+
+
 class TwilioWhatsApp:
     name = "twilio_whatsapp"
     REQUIRED = ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN",
@@ -78,7 +84,7 @@ class TwilioWhatsApp:
             raise ConfigError(f"missing: {', '.join(missing)} (.env locally, repo secrets in "
                               "GitHub Actions; see README)")
         sid, token = env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"]
-        self.from_, self.to = env["TWILIO_WHATSAPP_FROM"], env["TWILIO_WHATSAPP_TO"]
+        self.from_, self.to = wa_number(env["TWILIO_WHATSAPP_FROM"]), wa_number(env["TWILIO_WHATSAPP_TO"])
         self.base = f"https://api.twilio.com/2010-04-01/Accounts/{sid}"
         self.cfg = cfg["notify"]
         self._sleep = sleep
