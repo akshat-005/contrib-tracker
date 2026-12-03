@@ -46,13 +46,18 @@ class ConsoleNotifier:
 
 
 def _http(method: str, url: str, user: str, password: str,
-          params: dict | None = None, data: dict | None = None) -> dict:
+          params: dict | None = None, data: dict | None = None, json_body: dict | None = None) -> dict:
     if params:
         url += "?" + urllib.parse.urlencode(params)
-    body = urllib.parse.urlencode(data).encode() if data else None
+    if json_body is not None:
+        body = json.dumps(json_body).encode()
+    else:
+        body = urllib.parse.urlencode(data).encode() if data else None
     req = urllib.request.Request(url, data=body, method=method)
     token = base64.b64encode(f"{user}:{password}".encode()).decode()
     req.add_header("Authorization", f"Basic {token}")
+    if json_body is not None:
+        req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -88,7 +93,8 @@ class TwilioWhatsApp:
         self.base = f"https://api.twilio.com/2010-04-01/Accounts/{sid}"
         self.cfg = cfg["notify"]
         self._sleep = sleep
-        self._call = call or (lambda m, u, params=None, data=None: _http(m, u, sid, token, params, data))
+        self._call = call or (lambda m, u, params=None, data=None, json_body=None:
+                              _http(m, u, sid, token, params, data, json_body))
 
     # -- inbound tracking: tells us whether the 24h window is open and when you last joined
     def prepare(self, conn, now: datetime) -> None:
@@ -131,8 +137,35 @@ class TwilioWhatsApp:
         return []
 
     def _send(self, body: str) -> None:
-        self._call("POST", f"{self.base}/Messages.json",
-                   data={"From": self.from_, "To": self.to, "Body": body})
+        try:
+            self._call("POST", f"{self.base}/Messages.json",
+                       data={"From": self.from_, "To": self.to, "Body": body})
+        except NotifyError as e:
+            # "Try out WhatsApp" senders refuse plain text (21654) and need a content template:
+            # send the same text through a one-variable "{{1}}" template instead.
+            if "21654" not in str(e):
+                raise
+            self._call("POST", f"{self.base}/Messages.json",
+                       data={"From": self.from_, "To": self.to, "ContentSid": self._content_sid(),
+                             "ContentVariables": json.dumps({"1": body})})
+
+    CONTENT_URL = "https://content.twilio.com/v1/Content"
+    CONTENT_NAME = "contrib_tracker_text"
+
+    def _content_sid(self) -> str:
+        """Find, or create once, the '{{1}}' text template in your Twilio account."""
+        if getattr(self, "_csid", None):
+            return self._csid
+        res = self._call("GET", self.CONTENT_URL, params={"PageSize": 100})
+        for c in res.get("contents", []):
+            if c.get("friendly_name") == self.CONTENT_NAME:
+                self._csid = c["sid"]
+                return self._csid
+        made = self._call("POST", self.CONTENT_URL, json_body={
+            "friendly_name": self.CONTENT_NAME, "language": "en",
+            "variables": {"1": "update"}, "types": {"twilio/text": {"body": "{{1}}"}}})
+        self._csid = made["sid"]
+        return self._csid
 
     def deliver(self, conn, text: str, now: datetime, kind: str = "digest") -> str:
         if not self.window_open(conn, now):
