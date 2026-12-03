@@ -1,0 +1,129 @@
+# Runs the contribution tracker on GitHub's servers, so it works while your laptop is off.
+#
+# Every 20 minutes: sync GitHub, record new events, update the sheet, send WhatsApp updates.
+# Daily at 09:00 IST: the digest. State (the SQLite database) lives on the `tracker-state`
+# branch: restored at the start of each run, saved at the end.
+name: tracker
+
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"   # every 20 min, off the top of the hour (those runs are delayed most)
+    - cron: "30 3 * * *"        # 03:30 UTC = 09:00 IST: daily digest
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "What to run"
+        type: choice
+        options: [tick, notify, sync]
+        default: tick
+      diagnose:
+        description: "Print token and state checks (no secrets)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # save state to the tracker-state branch
+  actions: write    # keep the schedule enabled (see the keepalive step)
+
+concurrency:
+  group: tracker   # never two runs at once: they share one database
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Kolkata
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      TRACKER_USERNAME: ${{ vars.TRACKER_USERNAME || github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore state
+        id: restore
+        run: |
+          mkdir -p data
+          set +e
+          git ls-remote --exit-code --heads origin tracker-state > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch --depth=1 origin tracker-state
+            git show FETCH_HEAD:tracker.db > data/tracker.db
+            echo "state restored: $(stat -c %s data/tracker.db) bytes"
+          elif [ "$rc" -eq 2 ]; then
+            echo "no saved state yet: first run starts fresh"
+          else
+            # Starting fresh here would forget what was already sent and repeat messages.
+            echo "could not check for saved state (git ls-remote exit $rc)"
+            exit 1
+          fi
+
+      - name: Diagnose
+        if: ${{ inputs.diagnose }}
+        run: |
+          echo "involves: search with this token (should be > 0):"
+          gh api graphql -f query='{ search(query: "involves:KJhellico", type: ISSUE, first: 1) { issueCount } }' --jq .data.search.issueCount
+          echo "forks visible for $TRACKER_USERNAME:"
+          gh api graphql -f query='query($l: String!) { user(login: $l) { repositories(isFork: true, first: 100) { totalCount } } }' -f l="$TRACKER_USERNAME" --jq .data.user.repositories.totalCount
+          if [ -f data/tracker.db ]; then
+            python3 -c "import sqlite3; c = sqlite3.connect('data/tracker.db'); print('baseline_at:', c.execute(\"select v from kv where k='baseline_at'\").fetchone()); print('events:', c.execute('select count(*) from events').fetchone()[0])"
+          fi
+
+      - name: Run tracker
+        env:
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
+          TWILIO_WHATSAPP_TO: ${{ secrets.TWILIO_WHATSAPP_TO }}
+          SHEET_WEBAPP_URL: ${{ secrets.SHEET_WEBAPP_URL }}
+          SHEET_SECRET: ${{ secrets.SHEET_SECRET }}
+          SHEET_VIEW_URL: ${{ secrets.SHEET_VIEW_URL }}
+          SCHEDULE: ${{ github.event.schedule }}
+          REQUESTED: ${{ inputs.command }}
+        run: |
+          # Logs of a public repo are public: also hide the bare phone number, which Twilio
+          # error messages can print without the "whatsapp:" prefix.
+          if [ -n "$TWILIO_WHATSAPP_TO" ]; then echo "::add-mask::${TWILIO_WHATSAPP_TO#whatsapp:}"; fi
+
+          cmd="${REQUESTED:-tick}"
+          if [ "$SCHEDULE" = "30 3 * * *" ]; then cmd="notify"; fi
+
+          if [ -z "$TWILIO_ACCOUNT_SID" ]; then
+            # No WhatsApp yet: record events and refresh the sheet, but send nothing, so every
+            # event is still waiting to be delivered once the Twilio secrets are added.
+            echo "Twilio secrets not set: recording only, nothing is sent"
+            python3 -m tracker sync
+            if [ -n "$SHEET_WEBAPP_URL" ]; then python3 -m tracker sheet; fi
+          else
+            export TRACKER_CHANNEL=twilio_whatsapp
+            python3 -m tracker "$cmd"
+          fi
+
+      - name: Save state
+        if: ${{ always() && steps.restore.outcome == 'success' }}
+        env:
+          PUSH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f data/tracker.db ] || { echo "no database to save"; exit 0; }
+          tmp="$(mktemp -d)"
+          cp data/tracker.db "$tmp/tracker.db"
+          cd "$tmp"
+          git init -q -b tracker-state
+          git add tracker.db
+          git -c user.name="contrib-tracker" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "tracker state $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # One commit, force-pushed each run, so the branch never grows.
+          git push -q -f "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" tracker-state
+          echo "state saved"
+
+      - name: Keepalive
+        # GitHub disables schedules in public repos after 60 days without repo activity.
+        # Re-enabling the workflow once a day is meant to prevent that.
+        if: ${{ github.event.schedule == '30 3 * * *' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/tracker.yml/enable"
