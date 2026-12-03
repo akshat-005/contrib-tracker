@@ -43,7 +43,7 @@ def issue(number=1, author="reporter", state="OPEN", assignees=(), comments=(),
 
 def pr(number=10, author=ME, state="OPEN", draft=False, decision=None, mergeable="MERGEABLE",
        comments=(), reviews=(), closes=(), last_commit=day(2), created=day(2), updated=day(8),
-       merged=None, closed=None):
+       merged=None, closed=None, checks=(), sha="abc123"):
     return {
         "__typename": "PullRequest", "number": number, "title": f"PR {number}",
         "url": f"https://github.com/{REPO}/pull/{number}", "state": state,
@@ -56,7 +56,8 @@ def pr(number=10, author=ME, state="OPEN", draft=False, decision=None, mergeable
             {"number": n, "repository": {"nameWithOwner": REPO}} for n in closes]},
         "comments": {"nodes": list(comments)},
         "reviews": {"nodes": list(reviews)},
-        "commits": {"nodes": [{"commit": {"committedDate": last_commit}}]},
+        "commits": {"nodes": [{"commit": {"committedDate": last_commit, "oid": sha,
+                    "statusCheckRollup": {"contexts": {"nodes": list(checks)}} if checks else None}}]},
     }
 
 
@@ -65,3 +66,8 @@ def fork(name, parent, created, branches=1, pushed=None):
             "pushedAt": pushed or created, "defaultBranchRef": {"name": "main"},
             "parent": {"nameWithOwner": parent, "defaultBranchRef": {"name": "main"}},
             "refs": {"totalCount": branches}}
+
+
+def check(name, conclusion, at=day(3)):
+    return {"__typename": "CheckRun", "name": name, "conclusion": conclusion, "completedAt": at,
+            "detailsUrl": f"https://github.com/o/r/runs/{name}"}

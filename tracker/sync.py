@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from . import db, gh
 from .config import DEFAULTS
 from .events import Event, derive
-from .stages import SEARCH_QUERY, derive_stage, normalize, pr_closed_issues
+from .stages import SEARCH_QUERY, SEARCH_QUERY_NO_CHECKS, derive_stage, normalize, pr_closed_issues
 from .util import iso, parse_ts
 
 
@@ -36,7 +36,16 @@ def sync(conn, me: str, now: datetime, cfg: dict = DEFAULTS, graphql=gh.graphql,
     """Pull every issue/PR I'm involved in (read-only), store snapshots, record new events."""
     ensure_baseline(conn, now)
     since = (now - timedelta(days=days)).strftime("%Y-%m-%d")
-    data = graphql(SEARCH_QUERY, q=f"involves:{me} updated:>={since} sort:updated-desc")
+    q = f"involves:{me} updated:>={since} sort:updated-desc"
+    try:
+        data = graphql(SEARCH_QUERY, q=q)
+    except gh.GhError as e:
+        # Check results make the query heavier (GitHub may answer 502) and some tokens can't
+        # read them. Everything else still syncs; CI is picked up on a later run.
+        if "rate limit" in str(e).lower():
+            raise
+        print(f"(CI results skipped this run: {str(e)[:120]})")
+        data = graphql(SEARCH_QUERY_NO_CHECKS, q=q)
     nodes = [n for n in data["search"]["nodes"] if n and n.get("__typename") in ("Issue", "PullRequest")]
     items = [normalize(n, me) for n in nodes]
     closed = pr_closed_issues(items, me)

@@ -13,7 +13,7 @@ from .stages import MAINTAINER, derive_stage
 from .util import ago, parse_ts
 
 KIND_ORDER = [
-    "reply_needed", "changes_idle", "merge_conflict", "claim_lost",
+    "reply_needed", "ci_failed", "changes_idle", "merge_conflict", "claim_lost",
     "assigned_no_pr", "claim_stale", "pr_no_review", "fork_idle",
 ]
 
@@ -162,6 +162,9 @@ def evaluate(item: dict, me: str, cfg: dict, now: datetime, closed_by_my_prs: se
                 lc = parse_ts(item["last_commit_at"]) if item["last_commit_at"] else None
                 if lc is None or lc < t:
                     follow_up("changes_idle", 3, reqs[-1]["at"], th["changes_idle_days"])
+        ci = item.get("ci") or {}
+        if ci.get("failed"):
+            add("ci_failed", 3, f'CI failing: {ci["failed"][0]["name"]}', ci.get("sha") or item["updated_at"])
         # 3. Merge conflict.
         if item["mergeable"] == "CONFLICTING":
             add("merge_conflict", 3, "PR has merge conflicts. Rebase or merge the base branch.",

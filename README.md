@@ -72,9 +72,11 @@ Events are detected from GitHub on every `tick`, using GitHub's own timestamps:
 | ⚠️ You were unassigned | You lost the assignment |
 | ❌ Assigned to someone else | Someone else got an issue you claimed |
 | 🚀 PR opened | You opened a PR (shows which issue it fixes) |
-| 💬 New reply | Someone replied after you got involved. On threads you only follow: maintainers only. Bots are ignored |
+| 💬 New reply | Someone replied after you got involved. On threads you only follow: maintainers only. Bot comments are reported separately |
 | 🛠️ Changes requested / 👍 PR approved | A review landed on your PR |
 | 🎉 PR merged / 🚫 PR closed without merge | Your PR's outcome |
+| ❌ CI failed on your PR | A check on your open PR's latest commit failed (once per commit) |
+| 🤖 Bot comment | A bot commented on your PR, claimed or assigned issue (grouped per update) |
 | 📕 Issue closed | An issue you claimed or were assigned was closed |
 
 Follow-up reminders (⏰) repeat while nothing happens: 1st after the threshold, 2nd after twice the

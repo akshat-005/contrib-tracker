@@ -67,6 +67,8 @@ jobs:
           gh api graphql -f query='{ search(query: "involves:KJhellico", type: ISSUE, first: 1) { issueCount } }' --jq .data.search.issueCount
           echo "forks visible for $TRACKER_USERNAME:"
           gh api graphql -f query='query($l: String!) { user(login: $l) { repositories(isFork: true, first: 100) { totalCount } } }' -f l="$TRACKER_USERNAME" --jq .data.user.repositories.totalCount
+          echo "check results readable with this token:"
+          python3 -c "from tracker import gh; from tracker.stages import SEARCH_QUERY, normalize; ns=gh.graphql(SEARCH_QUERY, q='repo:vacanza/holidays is:pr is:open sort:updated-desc')['search']['nodes']; items=[normalize(n,'x') for n in ns if n]; print('PRs read:', len(items), '| with failing checks:', sum(1 for i in items if i['ci']['failed']))"
           if [ -f data/tracker.db ]; then
             python3 -c "import sqlite3; c = sqlite3.connect('data/tracker.db'); print('baseline_at:', c.execute(\"select v from kv where k='baseline_at'\").fetchone()); print('events:', c.execute('select count(*) from events').fetchone()[0])"
           fi

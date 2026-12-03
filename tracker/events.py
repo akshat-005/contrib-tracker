@@ -28,6 +28,8 @@ KINDS = {
     "COMMENTED": ("🗨️", "You commented", False),
     "FORKED": ("🍴", "You forked a repo", False),
     "NEW_STARTER": ("🆕", "New starter issue", True),
+    "CI_FAILED": ("❌", "CI failed on your PR", True),
+    "BOT_COMMENT": ("🤖", "Bot comment", True),
 }
 
 # Kinds that can only happen once per item: dedupe on the item, not the timestamp, so an
@@ -51,9 +53,12 @@ class Event:
     detail: str = ""
     next_step: str = ""
     link: str = ""  # the exact comment/review this event is about, when there is one
+    ref: str = ""  # commit the event belongs to (CI): one alert per commit
 
     @property
     def dedupe(self) -> str:
+        if self.ref:
+            return f"ev:{self.kind}:{self.item_key}:{self.ref}"
         if self.kind in ONCE_PER_ITEM:
             return f"ev:{self.kind}:{self.item_key}"
         return f"ev:{self.kind}:{self.item_key}:{self.at}:{self.actor}"
@@ -125,6 +130,16 @@ def derive(item: dict, me: str, cfg: dict, closed_by_my_prs: set[str],
             elif e["state"] == "APPROVED":
                 add("APPROVED", e["at"], e["author"], "", "Wait for merge, nothing to do",
                     e.get("url"))
+        ci = item.get("ci") or {}
+        if item["state"] == "OPEN" and ci.get("failed"):
+            failed = ci["failed"]
+            names = ", ".join(c["name"] for c in failed[:3])
+            if len(failed) > 3:
+                names += f" +{len(failed) - 3} more"
+            at = max((c["at"] for c in failed if c["at"]), default=item["updated_at"])
+            out.append(Event("CI_FAILED", key, item["repo"], item["number"], item["title"],
+                             item["url"], at, "", names, "Open the failed check, fix and push",
+                             failed[0]["url"], ci.get("sha") or at))
         if item["state"] == "MERGED":
             add("MERGED", item.get("merged_at") or item["updated_at"], "", "",
                 "Thank the reviewers, then pick your next issue here")
@@ -146,7 +161,12 @@ def derive(item: dict, me: str, cfg: dict, closed_by_my_prs: set[str],
     involved = mine or claim_at is not None or assigned_ever
     if first_me:
         for e in item["events"]:
-            if _me(e["author"], me) or e["bot"] or e["at"] <= first_me:
+            if _me(e["author"], me) or e["at"] <= first_me:
+                continue
+            if e["bot"]:
+                if involved:  # bots only on your own, claimed or assigned items
+                    add("BOT_COMMENT", e["at"], e["author"], "", "Check whether it needs action",
+                        e.get("url"))
                 continue
             if e["type"] == "review" and e["state"] in ("CHANGES_REQUESTED", "APPROVED"):
                 continue  # already its own event

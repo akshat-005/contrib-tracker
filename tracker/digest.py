@@ -109,7 +109,11 @@ def _event_links(e) -> list[str]:
     item = link(_item_label(e["url"], e["number"]), e["url"])
     kind, specific = e["kind"], e["link"] if "link" in e.keys() else ""
     parts: list[str] = []
-    if kind == "NEW_REPLY":
+    if kind == "CI_FAILED":
+        parts += [link("Failed check", specific), item, link("All checks", f"{e['url']}/checks")]
+    elif kind == "BOT_COMMENT":
+        parts += [link("Comment", specific), item]
+    elif kind == "NEW_REPLY":
         parts += [link("Comment", specific), item]
     elif kind == "CLAIMED":
         parts += [link("Your comment", specific), item]
@@ -155,21 +159,29 @@ def updates_message(events, reminders: list[Alert], now: datetime, extras: list[
     replies: dict[str, list] = {}
     order: list[tuple[str, object]] = []
     for e in events:
-        if e["kind"] == "NEW_REPLY":
-            if e["item_key"] not in replies:
-                replies[e["item_key"]] = []
-                order.append(("replies", e["item_key"]))
-            replies[e["item_key"]].append(e)
+        if e["kind"] in ("NEW_REPLY", "BOT_COMMENT"):
+            group_key = (e["kind"], e["item_key"])
+            if group_key not in replies:
+                replies[group_key] = []
+                order.append(("replies", group_key))
+            replies[group_key].append(e)
         else:
             order.append(("event", e))
     for typ, x in order:
         if typ == "replies":
             group = replies[x]
             last = group[-1]
-            head = "New reply" if len(group) == 1 else f"{len(group)} new replies"
-            who = user_link(last["actor"]) + (" (maintainer)" if last["detail"] == "maintainer" else "")
-            meta = f"{'from' if len(group) == 1 else 'latest from'} {who} · {ago(parse_ts(last['at']), now)} ago"
-            blocks.append(_block("💬", head, _event_line2(last), meta, last["next_step"],
+            if last["kind"] == "BOT_COMMENT":
+                icon = "🤖"
+                head = "Bot comment" if len(group) == 1 else f"{len(group)} bot comments"
+                who = ", ".join(dict.fromkeys(g["actor"] for g in group))
+            else:
+                icon = "💬"
+                head = "New reply" if len(group) == 1 else f"{len(group)} new replies"
+                who = user_link(last["actor"]) + (" (maintainer)" if last["detail"] == "maintainer" else "")
+                who = who if len(group) == 1 else f"latest from {who}"
+            meta = f"{'from ' if len(group) == 1 or last['kind'] == 'BOT_COMMENT' else ''}{who} · {ago(parse_ts(last['at']), now)} ago"
+            blocks.append(_block(icon, head, _event_line2(last), meta, last["next_step"],
                                  _event_links(last)))
             continue
         e = x

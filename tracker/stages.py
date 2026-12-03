@@ -43,15 +43,44 @@ SEARCH_FIELDS = """
     closingIssuesReferences(first: 5) { nodes { number repository { nameWithOwner } } }
     comments(last: 15) { nodes { author { login __typename } authorAssociation createdAt bodyText url } }
     reviews(last: 15) { nodes { author { login __typename } authorAssociation state submittedAt url } }
-    commits(last: 1) { nodes { commit { committedDate } } }
+    commits(last: 1) { nodes { commit { committedDate oid statusCheckRollup { contexts(first: 40) { nodes {
+      __typename
+      ... on CheckRun { name conclusion completedAt detailsUrl }
+      ... on StatusContext { context state createdAt targetUrl }
+    } } } } } }
   }
 """
+
+# CANCELLED and ACTION_REQUIRED (waiting for a maintainer to approve the run) are not failures.
+FAILED_CHECKS = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE"}
+
+
+def failed_checks(commit: dict) -> dict:
+    """Failing CI checks on a PR's latest commit."""
+    nodes = (((commit.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes")) or []
+    failed = []
+    for c in nodes:
+        if not c:
+            continue
+        if c.get("__typename") == "StatusContext":
+            if c.get("state") in ("FAILURE", "ERROR"):
+                failed.append({"name": c.get("context") or "check", "url": c.get("targetUrl") or "",
+                               "at": c.get("createdAt")})
+        elif c.get("conclusion") in FAILED_CHECKS:
+            failed.append({"name": c.get("name") or "check", "url": c.get("detailsUrl") or "",
+                           "at": c.get("completedAt")})
+    return {"sha": commit.get("oid") or "", "failed": failed}
+
 
 SEARCH_QUERY = (
     "query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes {"
     + SEARCH_FIELDS
     + "} } }"
 )
+
+
+SEARCH_QUERY_NO_CHECKS = SEARCH_QUERY[:SEARCH_QUERY.index(" statusCheckRollup")] + \
+    SEARCH_QUERY[SEARCH_QUERY.index("} } }\n  }\n"):]
 
 
 def _actor(node: dict | None) -> tuple[str, bool]:
@@ -98,6 +127,7 @@ def normalize(node: dict, me: str) -> dict:
 
     commits = (node.get("commits") or {}).get("nodes", [])
     last_commit = commits[-1]["commit"]["committedDate"] if commits else None
+    ci = failed_checks(commits[-1]["commit"]) if commits else {"sha": "", "failed": []}
     closes = [
         f'{n["repository"]["nameWithOwner"]}#{n["number"]}'
         for n in (node.get("closingIssuesReferences") or {}).get("nodes", [])
@@ -124,6 +154,7 @@ def normalize(node: dict, me: str) -> dict:
         "mergeable": node.get("mergeable"),
         "closes": closes,
         "last_commit_at": last_commit,
+        "ci": ci,
         "events": events,
     }
 
