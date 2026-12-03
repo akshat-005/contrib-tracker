@@ -13,7 +13,18 @@ max_reminders = 3            # follow-ups repeat every threshold, up to this man
 since = "2026-12-01"         # forks made before this are listed but never nagged about
 
 [finder]
-labels = ["good first issue", "help wanted"]
+# Repos `find` and the digest search for starter issues (also used by GitHub Actions).
+watch = [
+  "vacanza/holidays",               # PSF sub-org: small, self-contained data fixes
+  "sympy/sympy",                    # SymPy: GSoC every year 2016-2026
+  "MDAnalysis/mdanalysis",          # MDAnalysis: GSoC 2020-2026
+  "sunpy/sunpy",                    # OpenAstronomy: GSoC 2016-2026
+  "learningequality/kolibri",       # Learning Equality: Django, GSoC 2021-2026
+  "metabrainz/listenbrainz-server", # MetaBrainz: GSoC 2016-2026
+]
+# Label spellings differ per project; any of these counts.
+labels = ["good first issue", "good-first-issue", "help wanted", "Easy to Fix",
+          "Difficulty-easy", "beginner"]
 max_age_days = 45            # ignore issues not updated in this long
 per_repo = 5
 

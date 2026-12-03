@@ -21,6 +21,8 @@ def _ctx():
         for r in DEFAULT_WATCH:
             db.add_repo(conn, r, iso(now_utc()))
         db.kv_set(conn, "seeded", "1")
+    for r in cfg["finder"].get("watch", []):  # config.toml is the shared watchlist
+        db.add_repo(conn, r, iso(now_utc()))
     # In GitHub Actions the token belongs to the workflow, not to you, so the username comes
     # from TRACKER_USERNAME there; locally it falls back to your `gh` login.
     me = cfg.get("username") or os.environ.get("TRACKER_USERNAME") or db.kv_get(conn, "me")
