@@ -1,4 +1,5 @@
-"""Notification channels. `console` prints; `twilio_whatsapp` uses the Twilio WhatsApp sandbox.
+"""Notification channels: `console` prints, `telegram` uses a Telegram bot (free, no limits),
+`twilio_whatsapp` uses Twilio's WhatsApp sandbox.
 
 WhatsApp rules this module is built around (Twilio docs, checked Dec 2026):
   * Free-form text is only allowed within 24h of YOUR last message to the number.
@@ -11,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -199,10 +201,108 @@ class TwilioWhatsApp:
         return f"sent {len(queued)} queued message(s)"
 
 
+TELEGRAM_LIMIT = 4000  # Telegram's limit is 4096 characters per message
+
+
+def telegram_html(text: str) -> str:
+    """Messages use WhatsApp-style *bold*; Telegram gets the same as HTML, everything else escaped."""
+    out = []
+    for line in text.split("\n"):
+        line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        out.append(re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", line))
+    return "\n".join(out)
+
+
+def _telegram_call(token: str, method: str, payload: dict | None = None) -> dict:
+    # The bot token is part of Telegram's URL by design; never print this URL.
+    url = f"https://api.telegram.org/bot{token}/{method}"
+    body = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(url, data=body, method="POST" if body else "GET")
+    if body:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            desc = json.loads(e.read().decode("utf-8")).get("description", "no detail")
+        except Exception:
+            desc = "no detail"
+        raise NotifyError(f"Telegram HTTP {e.code} - {desc}") from None
+    except urllib.error.URLError as e:
+        raise NotifyError(f"network error: {e.reason}") from None
+    if not res.get("ok"):
+        raise NotifyError(f"Telegram error - {res.get('description', 'no detail')}")
+    return res
+
+
+class TelegramNotifier:
+    """Free, unlimited, no 24h window: messages always go straight out."""
+    name = "telegram"
+
+    def __init__(self, env=os.environ, call=None, sleep=time.sleep):
+        missing = [k for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID") if not env.get(k)]
+        if missing:
+            raise ConfigError(f"missing: {', '.join(missing)} (.env locally, repo secrets in "
+                              "GitHub Actions; see README)")
+        token, self.chat_id = env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"]
+        self._call = call or (lambda method, payload=None: _telegram_call(token, method, payload))
+        self._sleep = sleep
+
+    def prepare(self, conn, now: datetime) -> None:
+        pass
+
+    def extra_lines(self, conn, now: datetime) -> list[str]:
+        return []
+
+    def _send_all(self, texts: list[str]) -> None:
+        for i, part in enumerate(c for t in texts for c in chunks(t, TELEGRAM_LIMIT)):
+            if i:
+                self._sleep(1.1)  # stay well under Telegram's per-chat rate limit
+            self._call("sendMessage", {"chat_id": self.chat_id, "text": telegram_html(part),
+                                       "parse_mode": "HTML", "disable_web_page_preview": True})
+
+    def deliver(self, conn, text: str, now: datetime, kind: str = "digest") -> str:
+        queued = [t for k, t in db.outbox_all(conn) if not (kind == "digest" and k == "digest")]
+        try:
+            self._send_all(queued + [text])
+        except NotifyError as e:
+            db.outbox_push(conn, kind, text, iso(now))
+            return f"failed: {e}"
+        db.outbox_clear(conn)
+        return "sent"
+
+    def flush(self, conn, now: datetime) -> str | None:
+        queued = db.outbox_all(conn)
+        if not queued:
+            return None
+        try:
+            self._send_all([t for _, t in queued])
+        except NotifyError as e:
+            return f"flush failed: {e}"
+        db.outbox_clear(conn)
+        return f"sent {len(queued)} queued message(s)"
+
+
+def telegram_chats(token: str, call=None) -> list[dict]:
+    """Chats that have messaged the bot recently, to find your chat id during setup."""
+    call = call or (lambda method, payload=None: _telegram_call(token, method, payload))
+    seen, out = set(), []
+    for u in call("getUpdates").get("result", []):
+        chat = (u.get("message") or u.get("edited_message") or {}).get("chat") or {}
+        if chat.get("id") is not None and chat["id"] not in seen:
+            seen.add(chat["id"])
+            out.append({"id": chat["id"], "type": chat.get("type"),
+                        "name": chat.get("username") or chat.get("first_name") or chat.get("title") or ""})
+    return out
+
+
 def make(cfg: dict):
     channel = os.environ.get("TRACKER_CHANNEL") or cfg["notify"]["channel"]
     if channel == "console":
         return ConsoleNotifier()
+    if channel == "telegram":
+        return TelegramNotifier()
     if channel == "twilio_whatsapp":
         return TwilioWhatsApp(cfg)
     raise ConfigError(f"unknown notify channel: {channel}")

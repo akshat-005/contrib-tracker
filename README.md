@@ -36,6 +36,7 @@ Set these in the repo (Settings > Secrets and variables > Actions), or from this
 
 | Secret | For |
 |---|---|
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram bot (used first when set) |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Twilio account |
 | `TWILIO_WHATSAPP_FROM` | sandbox number, `whatsapp:+14155238886` format |
 | `TWILIO_WHATSAPP_TO` | your number, `whatsapp:+91XXXXXXXXXX` format |
@@ -43,8 +44,9 @@ Set these in the repo (Settings > Secrets and variables > Actions), or from this
 | `SHEET_VIEW_URL` | optional: sheet link shown in the digest |
 | `GH_PAT` | optional: only if the built-in workflow token turns out unable to search |
 
-Until the Twilio secrets exist, runs only record events and refresh the sheet. Nothing is sent and
-nothing is lost: everything recorded goes out in one batch on the first run after you add them.
+The workflow sends via Telegram when both Telegram secrets are set, else via WhatsApp (Twilio). With
+neither, runs only record events and refresh the sheet. Nothing is lost: everything recorded goes out
+in one batch on the first run after a channel is added.
 
 Run it by hand from the Actions tab (Run workflow) or with `gh workflow run tracker.yml`. Tick
 "diagnose" to print token and state checks.
@@ -170,6 +172,20 @@ or the old code keeps running.
 
 Not live-tested: the Python side is tested offline, but the Apps Script had no real deployment to
 run against when this was written.
+
+## Telegram (default channel)
+
+Free, unlimited, no 24h window and no daily "hi".
+
+1. In Telegram, open **@BotFather**, send `/newbot`, pick a name and a username ending in `bot`.
+   It replies with a token.
+2. Put `TELEGRAM_BOT_TOKEN=<token>` in `.env`.
+3. Open your new bot in Telegram and press **Start**.
+4. `python -m tracker telegram-setup` finds your chat id and sends a test message. Add the printed
+   `TELEGRAM_CHAT_ID=...` line to `.env`.
+5. `gh secret set -f .env -R akshat-005/contrib-tracker` to copy both to the repo.
+
+Anyone who has your bot token can send as your bot, so keep it in `.env` and repo secrets only.
 
 ## WhatsApp via the Twilio sandbox
 

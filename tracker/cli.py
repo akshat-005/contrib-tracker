@@ -256,6 +256,27 @@ def cmd_nudge(args):
     print("no alert for that item right now")
 
 
+def cmd_telegram_setup(args):
+    """Find your chat id after you've sent your bot a message, then send a test message."""
+    load_env()
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token:
+        print("Put TELEGRAM_BOT_TOKEN=<token from @BotFather> in .env first.")
+        return 1
+    chats = notify.telegram_chats(token)
+    if not chats:
+        print("No messages found. Open your bot in Telegram, press Start (or send 'hi'), then run this again.")
+        return 1
+    for c in chats:
+        print(f"chat id {c['id']}  ({c['type']}, {c['name']})")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID") or str(chats[-1]["id"])
+    n = notify.TelegramNotifier(env={"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_CHAT_ID": chat_id})
+    n._send_all(["*contrib-tracker*\nTelegram works. Updates will arrive here."])
+    print(f"\nSent a test message to chat {chat_id}.")
+    if not os.environ.get("TELEGRAM_CHAT_ID"):
+        print(f"Add this line to .env:  TELEGRAM_CHAT_ID={chat_id}")
+
+
 def cmd_joined(args):
     cfg, conn, me = _ctx()
     db.kv_set(conn, "twilio_joined_at", iso(now_utc()))
@@ -312,6 +333,8 @@ def build_parser() -> argparse.ArgumentParser:
     nu.add_argument("key")
     nu.set_defaults(fn=cmd_nudge)
     sub.add_parser("joined").set_defaults(fn=cmd_joined)
+    sub.add_parser("telegram-setup", help="find your chat id and send a test message") \
+        .set_defaults(fn=cmd_telegram_setup)
     return p
 
 

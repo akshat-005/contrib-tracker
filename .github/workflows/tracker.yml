@@ -73,6 +73,8 @@ jobs:
 
       - name: Run tracker
         env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
           TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
           TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
@@ -90,14 +92,21 @@ jobs:
           cmd="${REQUESTED:-tick}"
           if [ "$SCHEDULE" = "30 3 * * *" ]; then cmd="notify"; fi
 
-          if [ -z "$TWILIO_ACCOUNT_SID" ]; then
-            # No WhatsApp yet: record events and refresh the sheet, but send nothing, so every
-            # event is still waiting to be delivered once the Twilio secrets are added.
-            echo "Twilio secrets not set: recording only, nothing is sent"
+          # Telegram if set up, else WhatsApp via Twilio, else record only.
+          if [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            export TRACKER_CHANNEL=telegram
+          elif [ -n "$TWILIO_ACCOUNT_SID" ]; then
+            export TRACKER_CHANNEL=twilio_whatsapp
+          fi
+
+          if [ -z "$TRACKER_CHANNEL" ]; then
+            # No channel yet: record events and refresh the sheet, but send nothing, so every
+            # event is still waiting to be delivered once a channel is set up.
+            echo "No Telegram or Twilio secrets: recording only, nothing is sent"
             python3 -m tracker sync
             if [ -n "$SHEET_WEBAPP_URL" ]; then python3 -m tracker sheet; fi
           else
-            export TRACKER_CHANNEL=twilio_whatsapp
+            echo "channel: $TRACKER_CHANNEL"
             python3 -m tracker "$cmd"
           fi
 
