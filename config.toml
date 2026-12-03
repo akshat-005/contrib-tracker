@@ -44,7 +44,7 @@ labels = ["good first issue", "good-first-issue", "help wanted", "Easy to Fix",
           "Difficulty-easy", "beginner"]
 max_age_days = 45            # ignore issues not updated in this long
 per_repo = 5
-scan_per_run = 4             # repos checked for new starter issues per 20-min run (rotates)
+scan_per_run = 3             # repos checked for new starter issues per 20-min run (rotates)
 
 [digest]
 max_actions = 8

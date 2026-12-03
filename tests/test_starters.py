@@ -55,6 +55,18 @@ class StarterTests(unittest.TestCase):
         self.results["o/r"] = [raw(1)]
         self.assertEqual([e.item_key for e in self.scan(NOW + timedelta(minutes=40))], ["o/r#1"])
 
+    def test_rate_limit_stops_scan_and_retries_that_repo_next(self):
+        from tracker import gh
+
+        def limited(q, per_page=50):
+            if "o/s" in q:
+                raise gh.GhError("gh: You have exceeded a secondary rate limit (HTTP 403)")
+            return []
+        starters.scan(self.conn, self.cfg, NOW, set(), search=limited, sleep=lambda s: None,
+                      log=lambda *a: None)
+        self.assertEqual(db.kv_get(self.conn, "scan_cursor"), "1")  # o/s is next
+        self.assertIsNone(db.kv_get(self.conn, "scanned:o/t"))      # never tried after the stop
+
     def test_skips_prs_and_items_you_already_track(self):
         self.scan(NOW)
         self.results["o/r"] = [raw(1), raw(3), raw(4, pull=True)]

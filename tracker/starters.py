@@ -34,11 +34,16 @@ def scan(conn, cfg: dict, now: datetime, skip_keys: set[str], search=gh.search_i
     found: list[Event] = []
     for i, repo in enumerate(batch):
         if i:
-            sleep(2.2)  # search API: 30 requests/minute
+            sleep(10)  # GitHub's secondary (anti-burst) limit trips on closer search requests
         try:
             raw = search(build_query(repo, fc["labels"], since), per_page=50)
         except gh.GhError as e:
-            log(f"(scan of {repo} skipped: {e})")
+            if "rate limit" in str(e).lower():
+                # Stop here; this repo is first in line next run.
+                log(f"(scan paused at {repo}: GitHub rate limit, retrying next run)")
+                nxt = repos.index(repo)
+                break
+            log(f"(scan of {repo} skipped: {str(e)[:120]})")
             continue
         first_scan = db.kv_get(conn, f"scanned:{repo}") is None
         seen: set[str] = set()
