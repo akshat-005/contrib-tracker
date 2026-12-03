@@ -38,13 +38,11 @@ class CiTests(unittest.TestCase):
         env = {"TWILIO_ACCOUNT_SID": "AC1", "TWILIO_AUTH_TOKEN": "t",
                "TWILIO_WHATSAPP_FROM": "+1 555 0100", "TWILIO_WHATSAPP_TO": "+91 99999 00000"}
         t = notify.TwilioWhatsApp(DEFAULTS, env=env, call=call)
-        t._send("line one
-line two")
+        t._send("line one\nline two")
         t._send("again")  # template is created once, then reused
         sends = [c for c in calls if c[2] and "ContentSid" in c[2]]
         self.assertEqual(len(sends), 2)
-        self.assertEqual(json.loads(sends[0][2]["ContentVariables"]), {"1": "line one
-line two"})
+        self.assertEqual(json.loads(sends[0][2]["ContentVariables"]), {"1": "line one\nline two"})
         self.assertEqual(sum(1 for c in calls if c[3]), 1)
 
     def test_username_from_env_skips_gh_login(self):
