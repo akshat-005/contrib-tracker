@@ -10,7 +10,7 @@ from datetime import datetime
 
 from . import db, gh
 from .events import Event
-from .rules import Alert, reminder
+from .rules import Alert, elapsed_days, reminder
 from .util import iso, parse_ts
 
 FORK_QUERY = """query($login: String!) { user(login: $login) { repositories(first: 100, isFork: true, ownerAffiliations: OWNER,
@@ -46,7 +46,7 @@ def classify(fork: dict, my_pr_repos: set[str], since: datetime, now: datetime,
         return "pr_opened"
     if fork["branches"] > 1:
         return "branch_created"
-    if (now - parse_ts(fork["created_at"])).days < idle_days:
+    if elapsed_days(fork["created_at"], now) < idle_days:
         return "new"
     if fork["parent"] and fork["branch"] and fork["parent_branch"]:
         upstream_owner = fork["parent"].split("/")[0]
@@ -88,7 +88,7 @@ def fork_alerts(forks: list[dict], cfg: dict, now: datetime) -> list[Alert]:
     for f in forks:
         if f["status"] != "idle":
             continue
-        due = reminder("fork_idle", (now - parse_ts(f["created_at"])).days,
+        due = reminder("fork_idle", elapsed_days(f["created_at"], now),
                        th["fork_idle_days"], th["max_reminders"])
         if due:
             out.append(Alert("fork_idle", 2, f"fork:{f['name']}", f"Fork of {f['parent']}",

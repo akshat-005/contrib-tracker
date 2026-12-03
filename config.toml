@@ -2,11 +2,11 @@
 # username = ""
 
 [thresholds]
-claim_no_response_days = 4   # claimed an issue, no reply -> nudge
-assigned_no_pr_days = 7      # assigned, no PR yet -> risk of being unassigned
-pr_no_review_days = 7        # PR open, nobody reviewed -> ping
-changes_idle_days = 2        # changes requested, no push from you
-fork_idle_days = 3           # forked, no branch/commit/PR -> nudge
+claim_no_response_days = 3   # claimed an issue, no reply -> nudge
+assigned_no_pr_days = 2      # assigned, no PR yet -> risk of being unassigned
+pr_no_review_days = 4        # PR open, nobody reviewed -> ping
+changes_idle_days = 1.5      # changes requested, no push from you
+fork_idle_days = 1           # forked, no branch/commit/PR -> nudge
 max_reminders = 3            # follow-ups repeat every threshold, up to this many
 
 [forks]

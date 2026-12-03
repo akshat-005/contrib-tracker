@@ -150,6 +150,13 @@ class ReminderTests(unittest.TestCase):
         # Past the cap the dedupe key stops changing, so nothing more is sent.
         self.assertEqual(capped.dedupe, self.claim_alerts(parse_ts(day(29)))[0].dedupe)
 
+    def test_fractional_threshold(self):
+        self.assertIsNone(rules.reminder("changes_idle", 1.4, 1.5, 3))
+        self.assertEqual(rules.reminder("changes_idle", 1.6, 1.5, 3)[0], 1)
+        nth, text = rules.reminder("changes_idle", 4.6, 1.5, 3)
+        self.assertEqual(nth, 3)
+        self.assertIn("4.5d", text)
+
     def test_not_due_before_threshold(self):
         self.assertEqual(self.claim_alerts(parse_ts(day(3))), [])
 

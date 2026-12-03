@@ -82,11 +82,11 @@ threshold, 3rd and last after three times. The wording escalates from "nudge onc
 
 | Reminder | Every (days) | Means |
 |---|---|---|
-| Claim with no reply | 4 | Nudge, nudge again, then pick another issue |
-| Assigned, no PR | 7 | Post an update, open a draft PR, finish or hand back |
-| PR with no review | 7 | Ping, ask in chat, work on something else meanwhile |
-| Changes requested, no push | 2 | Push or reply with a plan |
-| Fork with no branch, commit or PR | 3 | Start, or delete the fork |
+| Claim with no reply | 3 | Nudge, nudge again, then pick another issue |
+| Assigned, no PR | 2 | Post an update, open a draft PR, finish or hand back |
+| PR with no review | 4 | Ping, ask in chat, work on something else meanwhile |
+| Changes requested, no push | 1.5 | Push or reply with a plan |
+| Fork with no branch, commit or PR | 1 | Start, or delete the fork |
 | Merge conflict | once | Rebase |
 
 Thresholds live in `config.toml`. Forks created before `forks.since` are listed but never nagged about.

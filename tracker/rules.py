@@ -84,13 +84,17 @@ class Alert:
         return f"{self.kind}:{self.item_key}:{self.anchor}:{self.nth}"
 
 
-def reminder(kind: str, days: int, threshold: int, cap: int) -> tuple[int, str] | None:
+def elapsed_days(since: str, now: datetime) -> float:
+    return (now - parse_ts(since)).total_seconds() / 86400
+
+
+def reminder(kind: str, days: float, threshold: float, cap: int) -> tuple[int, str] | None:
     """Which reminder is due (1..cap) after `days`, and its wording. None if not due yet."""
-    nth = min(days // max(threshold, 1), cap)
+    nth = int(min(days // max(threshold, 0.25), cap))
     if nth < 1:
         return None
     lines = ESCALATE[kind]
-    return nth, lines[min(nth, len(lines)) - 1].format(d=days)
+    return nth, lines[min(nth, len(lines)) - 1].format(d=f"{int(days * 2) / 2:g}")
 
 
 def _is_me(login: str, me: str) -> bool:
@@ -133,8 +137,8 @@ def evaluate(item: dict, me: str, cfg: dict, now: datetime, closed_by_my_prs: se
         alerts.append(Alert(kind, sev, item["key"], item["title"], item["url"],
                             msg, anchor, DRAFTS.get(kind, ""), nth))
 
-    def follow_up(kind: str, sev: int, since: str, threshold: int) -> None:
-        due = reminder(kind, (now - parse_ts(since)).days, threshold, cap)
+    def follow_up(kind: str, sev: int, since: str, threshold: float) -> None:
+        due = reminder(kind, elapsed_days(since, now), threshold, cap)
         if due:
             add(kind, sev, due[1], since, due[0])
 
